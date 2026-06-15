@@ -50,6 +50,11 @@
     }
     button:hover { background: #115e59; }
     button:disabled { background: #94a3b8; cursor: not-allowed; }
+    .btn-danger {
+      background: #b91c1c;
+      margin-top: 10px;
+    }
+    .btn-danger:hover { background: #991b1b; }
     .estado {
       margin-top: 14px;
       padding: 12px;
@@ -89,16 +94,21 @@
         <input id="email" name="email" type="email" placeholder="correo@ejemplo.com" required />
 
         <label for="mensaje">Mensaje</label>
-        <textarea id="mensaje" name="mensaje" rows="5" placeholder="Escribe un mensaje..." required></textarea>
+        <textarea id="mensaje" name="mensaje" rows="5" placeholder="Escribe un mensaje (mínimo 10 car.)..." required></textarea>
 
-        <button id="btnEnviar" type="submit">Enviar al backend</button>
+        <div style="text-align:right; font-size:.85rem; color:#64748b; margin-top:4px;">
+            <span id="contador">0</span>/10 caracteres mínimos
+        </div>
+
+        <button id="btnEnviar" type="submit" disabled>Enviar al backend</button>
       </form>
       <div id="estado" class="estado"></div>
     </section>
 
     <section class="card">
       <h2>Mensajes</h2>
-      <button id="btnCargar">Cargar mensajes demo</button>
+      <button id="btnCargar">Cargar mensajes del servidor</button>
+      <button id="btnLimpiar" class="btn-danger">Limpiar mensajes en pantalla</button>
       <div id="listaMensajes"></div>
     </section>
   </main>
@@ -109,6 +119,9 @@
     const listaMensajes = document.getElementById("listaMensajes");
     const btnEnviar = document.getElementById("btnEnviar");
     const btnCargar = document.getElementById("btnCargar");
+    const btnLimpiar = document.getElementById("btnLimpiar");
+    const textareaMensaje = document.getElementById("mensaje");
+    const contador = document.getElementById("contador");
 
     const API_BASE = "/api";
 
@@ -120,12 +133,37 @@
     function renderMensaje(item) {
       const div = document.createElement("div");
       div.className = "mensaje";
+      
+      // Manejo seguro por si la fecha viene en formatos extraños
+      const fechaFormateada = item.fecha ? new Date(item.fecha).toLocaleString() : new Date().toLocaleString();
+      
       div.innerHTML = `
         <b>${item.nombre}</b> <span>(${item.email})</span>
         <p>${item.mensaje}</p>
-        <div class="fecha">${new Date(item.fecha).toLocaleString()}</div>
+        <div class="fecha">${fechaFormateada}</div>
       `;
       listaMensajes.prepend(div);
+    }
+
+    // Reto 4: Guardar en localStorage de forma acumulativa
+    function guardarEnLocalStorage(nuevoMensaje) {
+      let mensajesLocales = JSON.parse(localStorage.getItem("mensajes")) || [];
+      // Evitar duplicados por ID si ya existe
+      if (!mensajesLocales.some(m => m.id === nuevoMensaje.id)) {
+        mensajesLocales.push(nuevoMensaje);
+        localStorage.setItem("mensajes", JSON.stringify(mensajesLocales));
+      }
+    }
+
+    // Reto 4: Cargar inicialmente desde localStorage
+    function cargarMensajesLocales() {
+      const mensajesLocales = JSON.parse(localStorage.getItem("mensajes")) || [];
+      listaMensajes.innerHTML = "";
+      if (mensajesLocales.length === 0) {
+        listaMensajes.innerHTML = "<p>No hay mensajes guardados localmente.</p>";
+      } else {
+        mensajesLocales.forEach(renderMensaje);
+      }
     }
 
     async function cargarMensajes() {
@@ -139,14 +177,49 @@
         }
 
         listaMensajes.innerHTML = "";
-        result.data.forEach(renderMensaje);
+        
+        if(result.data && result.data.length > 0) {
+          // Guardamos lo del servidor en el localStorage para persistencia
+          result.data.forEach(item => {
+            guardarEnLocalStorage(item);
+            renderMensaje(item);
+          });
+        } else {
+          listaMensajes.innerHTML = "<p>No hay mensajes en el servidor.</p>";
+        }
       } catch (error) {
         listaMensajes.innerHTML = `<p style="color:red">${error.message}</p>`;
+        // Si el backend falla, al menos mostramos lo que tenemos guardado en local
+        cargarMensajesLocales();
       }
     }
 
+    // Reto 1 y 2: Contador de caracteres y validación en tiempo real
+    textareaMensaje.addEventListener("input", () => {
+      const longitudActual = textareaMensaje.value.trim().length;
+      contador.textContent = longitudActual;
+
+      if (longitudActual < 10) {
+        contador.style.color = "#991b1b"; // Rojo si no cumple
+        btnEnviar.disabled = true;        // Bloquea el envío (Reto 2)
+      } else {
+        contador.style.color = "#166534"; // Verde si ya es válido
+        btnEnviar.disabled = false;       // Habilita el botón
+      }
+    });
+
+    // Envío del Formulario
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
+      
+      const mensajeTexto = textareaMensaje.value.trim();
+      
+      // Doble check de validación Frontend (Reto 2)
+      if (mensajeTexto.length < 10) {
+        mostrarEstado("Error: El mensaje debe tener al menos 10 caracteres.", "error");
+        return;
+      }
+
       btnEnviar.disabled = true;
       btnEnviar.textContent = "Enviando...";
       mostrarEstado("Enviando datos al backend...", "ok");
@@ -154,7 +227,7 @@
       const data = {
         nombre: document.getElementById("nombre").value.trim(),
         email: document.getElementById("email").value.trim(),
-        mensaje: document.getElementById("mensaje").value.trim()
+        mensaje: mensajeTexto
       };
 
       try {
@@ -171,17 +244,34 @@
         }
 
         mostrarEstado(result.message, "ok");
+        
+        // Reto 4: Guardar la respuesta exitosa en localStorage
+        guardarEnLocalStorage(result.data);
+        
         renderMensaje(result.data);
         form.reset();
+        contador.textContent = "0";
+        contador.style.color = "#64748b";
+        btnEnviar.disabled = true;
       } catch (error) {
         mostrarEstado(error.message, "error");
-      } finally {
         btnEnviar.disabled = false;
+      } finally {
         btnEnviar.textContent = "Enviar al backend";
       }
     });
 
+    // Reto 3: Limpiar lista en pantalla y también el localStorage
+    btnLimpiar.addEventListener("click", () => {
+      localStorage.removeItem("mensajes");
+      listaMensajes.innerHTML = "<p>Lista limpia. No hay mensajes.</p>";
+      mostrarEstado("Mensajes locales eliminados.", "ok");
+    });
+
     btnCargar.addEventListener("click", cargarMensajes);
+
+    // Al cargar la página, pintamos lo que ya esté guardado en el LocalStorage
+    document.addEventListener("DOMContentLoaded", cargarMensajesLocales);
   </script>
 </body>
 </html>
