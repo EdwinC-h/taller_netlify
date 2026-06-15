@@ -119,4 +119,3 @@ exports.handler = async function(event, context) {
     });
   }
 };
-TallerNetlify
